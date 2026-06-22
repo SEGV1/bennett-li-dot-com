@@ -1,0 +1,170 @@
+---
+import "../styles/global.css";
+import MeshGradient from "../components/MeshGradient.astro";
+import Nav from "../components/Nav.astro";
+import Footer from "../components/Footer.astro";
+
+const {
+  title = "Bennett Li — Software Engineer",
+  description = "Software engineer focused on distributed systems, ML infrastructure, and full-stack development. I build tools that solve real problems.",
+  path = "/",
+} = Astro.props;
+
+const canonical = new URL(path, Astro.site ?? "https://example.com").href;
+const ogImage = new URL("/og.png", Astro.site ?? "https://example.com").href;
+---
+
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="generator" content={Astro.generator} />
+
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <link rel="canonical" href={canonical} />
+    <meta name="theme-color" content="#0a0a0a" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#d6d6d6" media="(prefers-color-scheme: light)" />
+
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonical} />
+    <meta property="og:image" content={ogImage} />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content={title} />
+    <meta name="twitter:description" content={description} />
+    <meta name="twitter:image" content={ogImage} />
+
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="sitemap" href="/sitemap-index.xml" />
+
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&family=JetBrains+Mono:wght@400;500&display=swap"
+      rel="stylesheet"
+    />
+
+    <script is:inline>
+      (function () {
+        try {
+          var saved = localStorage.getItem("theme");
+          var sysLight = window.matchMedia("(prefers-color-scheme: light)").matches;
+          document.documentElement.dataset.theme = saved || (sysLight ? "light" : "dark");
+        } catch (e) {
+          document.documentElement.dataset.theme = "dark";
+        }
+
+        var isHome = location.pathname === "/" || location.pathname.endsWith("/index.html");
+        if (isHome) document.documentElement.classList.add("intro-pending");
+      })();
+    </script>
+  </head>
+
+  <body>
+    <MeshGradient />
+
+    <div id="page-loader" class="page-loader" aria-hidden="true">
+      <p class="page-loader__cmd" aria-label="Loading command">
+        <span id="loader-type"></span><span class="page-loader__caret">&nbsp;</span>
+      </p>
+    </div>
+
+    <Nav path={path} />
+    <main id="main">
+      <slot />
+    </main>
+    {path !== "/" && <Footer />}
+
+    <script is:inline>
+      (function () {
+        var root = document.documentElement;
+        var loader = document.getElementById("page-loader");
+        var target = document.getElementById("loader-type");
+        var reduce = false;
+        try { reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches; } catch (e) {}
+
+        var playing = false;
+        var phrase = "$npm run dev";
+        var timers = [];
+
+        function later(fn, ms) {
+          var id = window.setTimeout(fn, ms);
+          timers.push(id);
+          return id;
+        }
+
+        function clearTimers() {
+          while (timers.length) window.clearTimeout(timers.pop());
+        }
+
+        function show() {
+          if (!loader || !target) return;
+          root.classList.add("intro-pending");
+          root.classList.remove("intro-complete");
+          loader.setAttribute("aria-hidden", "false");
+          target.textContent = "";
+        }
+
+        function finish(options) {
+          options = options || {};
+          if (options.scrollHero) {
+            var hero = document.getElementById("hero");
+            if (hero) hero.scrollIntoView({ behavior: "auto", block: "start" });
+          }
+          root.classList.remove("intro-pending");
+          root.classList.add("intro-complete");
+          if (loader) loader.setAttribute("aria-hidden", "true");
+          playing = false;
+        }
+
+        function play(options) {
+          if (!loader || !target) return;
+          clearTimers();
+          playing = true;
+          options = options || {};
+          show();
+
+          if (reduce) {
+            target.textContent = phrase;
+            later(function () { finish(options); }, 650);
+            return;
+          }
+
+          var i = 0;
+          function type() {
+            target.textContent = phrase.slice(0, i);
+            if (i < phrase.length) {
+              i += 1;
+              later(type, 68);
+            } else {
+              later(erase, 420);
+            }
+          }
+
+          function erase() {
+            target.textContent = phrase.slice(0, i);
+            if (i > 0) {
+              i -= 1;
+              later(erase, 38);
+            } else {
+              later(function () { finish(options); }, 260);
+            }
+          }
+
+          type();
+        }
+
+        window.__playHomeIntro = play;
+
+        if (root.classList.contains("intro-pending") && !playing) {
+          try { if ("scrollRestoration" in history) history.scrollRestoration = "manual"; } catch (e) {}
+          window.scrollTo(0, 0);
+          play({ scrollHero: false });
+        }
+      })();
+    </script>
+  </body>
+</html>

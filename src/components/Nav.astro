@@ -1,0 +1,46 @@
+---
+const { path = "/" } = Astro.props;
+---
+
+<nav class="nav">
+  <div class="wrap nav__inner">
+    <a href="/" class="nav__brand" aria-label="Bennett Li — home">
+      <span class="dot"></span>bennett li
+    </a>
+    <div class="nav__links">
+      <a class="nav__link" href="/blog">Blog</a>
+      <a class="nav__link is-optional" href="/resume.pdf" target="_blank" rel="noopener">Resume</a>
+      <a class="nav__link is-optional" href="https://github.com/SEGV1" target="_blank" rel="noopener">GitHub</a>
+      <button id="theme-toggle" class="toggle" type="button" aria-label="Toggle color theme">
+        <svg class="glyph" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path id="theme-glyph" d="" fill="currentColor"></path>
+        </svg>
+        <span id="theme-label">dark</span>
+      </button>
+    </div>
+  </div>
+</nav>
+
+<script>
+  const SUN = "M12 3v2m0 14v2m9-9h-2M5 12H3m14.5-6.5-1.4 1.4M7.9 16.1l-1.4 1.4m12.6 0-1.4-1.4M7.9 7.9 6.5 6.5M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z";
+  const MOON = "M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z";
+
+  const btn = document.getElementById("theme-toggle");
+  const glyph = document.getElementById("theme-glyph");
+  const label = document.getElementById("theme-label");
+
+  function paint() {
+    const t = document.documentElement.dataset.theme === "light" ? "light" : "dark";
+    if (glyph) glyph.setAttribute("d", t === "light" ? SUN : MOON);
+    if (label) label.textContent = t;
+  }
+
+  btn?.addEventListener("click", () => {
+    const next = document.documentElement.dataset.theme === "light" ? "dark" : "light";
+    document.documentElement.dataset.theme = next;
+    try { localStorage.setItem("theme", next); } catch (e) {}
+    paint();
+  });
+
+  paint();
+</script>

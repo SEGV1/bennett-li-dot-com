@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 900">
+  <rect width="720" height="900" fill="#161616"/>
+  <g stroke="#ffffff" stroke-opacity="0.12">
+    <path d="M0 225h720M0 450h720M0 675h720M180 0v900M360 0v900M540 0v900"/>
+  </g>
+  <circle cx="360" cy="360" r="140" fill="none" stroke="#ffffff" stroke-opacity="0.3"/>
+  <path d="M180 760c0-120 80-200 180-200s180 80 180 200" fill="none" stroke="#ffffff" stroke-opacity="0.3"/>
+  <text x="360" y="860" font-family="monospace" font-size="22" letter-spacing="4"
+        text-anchor="middle" fill="#ffffff" fill-opacity="0.45">PORTRAIT · REPLACE ME</text>
+</svg>

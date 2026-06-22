@@ -1,0 +1,168 @@
+---
+// Floating dock of quick links. Peeks at the bottom of the viewport, reveals
+// fully on hover, and — when the Index section snaps into view — sends each
+// icon to its final Index-row location before the rows reveal left-to-right.
+import { ICONS } from "./iconMap";
+
+const { links = [], target = "#index" } = Astro.props;
+const opensNewTab = (href: string) => href.startsWith("http") || href.endsWith(".pdf");
+---
+
+<div class="dock" id="dock" data-target={target} aria-label="Quick links">
+  <div class="dock__inner">
+    {links.map((l: any) => (
+      <a
+        class="dock__item"
+        href={l.href}
+        target={opensNewTab(l.href) ? "_blank" : undefined}
+        rel="noopener"
+        aria-label={l.tooltip ?? l.label}
+        data-dock-kind={l.kind}
+      >
+        <span class="dock__tip">{l.tooltip ?? l.label}</span>
+        <svg viewBox="0 0 24 24" set:html={ICONS[l.kind] ?? ICONS.project}></svg>
+      </a>
+    ))}
+  </div>
+  <span class="dock__load-label" aria-hidden="true">$render hero</span>
+</div>
+
+<script>
+  const dock = document.getElementById("dock");
+  if (dock) {
+    document.documentElement.classList.add("is-js");
+
+    const sel = dock.dataset.target || "#index";
+    const target = document.querySelector(sel) as HTMLElement | null;
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let state: "hero" | "assembling" | "revealed" | "returning" = "hero";
+    let lastY = window.scrollY;
+    let ticking = false;
+    let assembleTimer = 0;
+    let returnTimer = 0;
+    let flyerLayer: HTMLDivElement | null = null;
+
+    function navOffset() {
+      const raw = getComputedStyle(document.documentElement).getPropertyValue("--nav-h");
+      return parseFloat(raw) || 58;
+    }
+
+    function setState(next: typeof state) {
+      state = next;
+      dock!.classList.toggle("dock--assembling", next === "assembling");
+      dock!.classList.toggle("dock--merged", next === "revealed");
+      dock!.classList.toggle("dock--returning", next === "returning");
+      if (!target) return;
+      target.classList.toggle("is-assembling", next === "assembling");
+      target.classList.toggle("is-revealed", next === "revealed");
+      target.classList.toggle("is-reversing", next === "returning");
+    }
+
+    function clearFlyers() {
+      flyerLayer?.remove();
+      flyerLayer = null;
+    }
+
+    function flyIcons() {
+      if (!target) return;
+      clearFlyers();
+
+      const items = Array.from(dock!.querySelectorAll<HTMLElement>(".dock__item[data-dock-kind]"));
+      if (!items.length) return;
+
+      flyerLayer = document.createElement("div");
+      flyerLayer.className = "dock-flyers";
+      document.body.appendChild(flyerLayer);
+
+      items.forEach((item, i) => {
+        const kind = item.dataset.dockKind;
+        const targetSlot = target!.querySelector<HTMLElement>(`[data-fly-target="${kind}"]`);
+        const sourceIcon = item.querySelector<SVGElement>("svg");
+        if (!kind || !targetSlot || !sourceIcon) return;
+
+        const from = sourceIcon.getBoundingClientRect();
+        const to = targetSlot.getBoundingClientRect();
+        const flyer = document.createElement("div");
+        flyer.className = "dock-flyer";
+        flyer.dataset.kind = kind;
+        flyer.style.left = `${from.left + from.width / 2 - 21}px`;
+        flyer.style.top = `${from.top + from.height / 2 - 21}px`;
+        flyer.innerHTML = sourceIcon.outerHTML;
+        flyerLayer!.appendChild(flyer);
+
+        const dx = to.left + to.width / 2 - (from.left + from.width / 2);
+        const dy = to.top + to.height / 2 - (from.top + from.height / 2);
+        const delay = i * 86;
+
+        flyer.animate(
+          [
+            { transform: "translate3d(0, 0, 0) scale(1)", opacity: 1, filter: "blur(0)" },
+            { transform: `translate3d(${dx * 0.52}px, ${dy * 0.52}px, 0) scale(1.04)`, opacity: 1, filter: "blur(0)", offset: 0.58 },
+            { transform: `translate3d(${dx}px, ${dy}px, 0) scale(1)`, opacity: 1, filter: "blur(0)" },
+          ],
+          {
+            duration: 820,
+            delay,
+            easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+            fill: "forwards",
+          },
+        );
+      });
+    }
+
+    function revealIndex() {
+      window.clearTimeout(assembleTimer);
+      window.clearTimeout(returnTimer);
+      if (reduce) {
+        clearFlyers();
+        setState("revealed");
+        return;
+      }
+      setState("assembling");
+      window.setTimeout(flyIcons, 520);
+      assembleTimer = window.setTimeout(() => {
+        setState("revealed");
+        window.setTimeout(clearFlyers, 90);
+      }, 1700);
+    }
+
+    function hideIndex() {
+      window.clearTimeout(assembleTimer);
+      window.clearTimeout(returnTimer);
+      clearFlyers();
+      if (reduce) {
+        setState("hero");
+        return;
+      }
+      setState("returning");
+      returnTimer = window.setTimeout(() => setState("hero"), 1480);
+    }
+
+    function update() {
+      ticking = false;
+      if (!target) return;
+
+      const y = window.scrollY;
+      const goingDown = y >= lastY;
+      lastY = y;
+
+      const r = target.getBoundingClientRect();
+      const offset = navOffset();
+      const snappedToIndex = Math.abs(r.top - offset) < 42 || (r.top < offset + 14 && r.bottom > window.innerHeight * 0.6);
+      const leavingUp = !goingDown && r.top > offset + 72;
+      const wellAboveIndex = r.top > window.innerHeight * 0.72;
+
+      if ((state === "hero" || state === "returning") && goingDown && snappedToIndex) revealIndex();
+      if ((state === "revealed" || state === "assembling") && (leavingUp || wellAboveIndex)) hideIndex();
+    }
+
+    function onScroll() {
+      if (!ticking) { ticking = true; requestAnimationFrame(update); }
+    }
+
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("resize", onScroll, { passive: true });
+    window.addEventListener("pageshow", update, { passive: true });
+    update();
+  }
+</script>

@@ -1,0 +1,171 @@
+---
+import Base from "../layouts/Base.astro";
+import Dock from "../components/Dock.astro";
+import { ICONS } from "../components/iconMap";
+
+// ── Single source of truth for your links. ─────────────────────────────────
+// `kind` selects the icon; `group` powers the Index header hover highlighting.
+const links = [
+  { kind: "email",    group: "contact", label: "Email",    tooltip: "Email",    host: "bli4@andrew.cmu.edu",          href: "mailto:bli4@andrew.cmu.edu" },
+  { kind: "github",   group: "social",  label: "GitHub",   tooltip: "GitHub",   host: "github.com/SEGV1",             href: "https://github.com/SEGV1" },
+  { kind: "linkedin", group: "social",  label: "LinkedIn", tooltip: "LinkedIn", host: "linkedin.com/in/bento25",      href: "https://www.linkedin.com/in/bento25" },
+  { kind: "resume",   group: "work",    label: "Resume",   tooltip: "Resume",   host: "resume.pdf",                   href: "/resume.pdf" },
+  { kind: "project",  group: "work",    label: "Velox",    tooltip: "Project",  host: "github.com/SEGV1/Velox-Project", href: "https://github.com/SEGV1/Velox-Project" },
+];
+
+const opensNewTab = (href: string) => href.startsWith("http") || href.endsWith(".pdf");
+const year = new Date().getFullYear();
+---
+
+<Base path="/">
+  <section class="hero wrap snap" id="hero">
+    <div class="hero__grid">
+      <div class="hero__text plate">
+        <p class="hero__cmd" aria-label="Current status">
+          <span class="prompt">$</span>
+          <span
+            id="hero-type"
+            data-phrases='["Carnegie Mellon SCS -Alumni","former at Ivyland/Perpay Inc."]'
+          >Carnegie Mellon SCS -Alumni</span><span class="caret">&nbsp;</span>
+        </p>
+        <p class="hero__eyebrow">Building useful things</p>
+        <h1 class="hero__name">Bennett<br />Li</h1>
+        <p class="hero__sub">
+          Software engineer working across <strong>distributed systems</strong>,
+          <strong>ML infrastructure</strong>, and <strong>full-stack</strong> — I build
+          tools that solve real problems.
+          <span class="hero__school">Carnegie Mellon Computer Science, 2026.</span>
+        </p>
+      </div>
+
+      <figure class="hero__figure">
+        <div class="figure__frame plate">
+          <img src="/images/portrait.jpg" alt="Portrait of Bennett Li" width="720" height="900" />
+        </div>
+        <figcaption class="figure__cap">
+          <span>FIG. 01 — B. LI</span>
+          <span>SCALE 1:1</span>
+        </figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section class="wrap snap index-section" id="index" data-index-section>
+    <a class="index-back-arrow" href="#hero" aria-label="Return to bio" data-return-bio>↑</a>
+
+    <div class="section-label">
+      <span class="num index-reveal" style="--d: 0">01</span>
+      <h2 class="index-reveal" style="--d: 1">Index</h2>
+      <span class="meta index-reveal" style="--d: 2" aria-label="Index categories">
+        <span class="section-chip" data-highlight-group="contact" tabindex="0">CONTACT</span>
+        <span class="section-dot" aria-hidden="true">·</span>
+        <span class="section-chip" data-highlight-group="social" tabindex="0">SOCIAL</span>
+        <span class="section-dot" aria-hidden="true">·</span>
+        <span class="section-chip" data-highlight-group="work" tabindex="0">WORK</span>
+      </span>
+    </div>
+
+    <ul class="links">
+      {links.map((l, i) => (
+        <li class="index-row" data-group={l.group} style={`--d: ${i + 3}`}>
+          <a href={l.href} target={opensNewTab(l.href) ? "_blank" : undefined} rel="noopener">
+            <span class="idx index-icon-slot" data-fly-target={l.kind} aria-hidden="true">
+              <svg viewBox="0 0 24 24" set:html={ICONS[l.kind] ?? ICONS.project}></svg>
+            </span>
+            <span class="label">{l.label}<span class="host">{l.host}</span></span>
+            <span class="arrow">↗</span>
+          </a>
+        </li>
+      ))}
+    </ul>
+
+    <footer class="index-footer" aria-label="Site credits">
+      <span>© {year} BENNETT LI · BUILT WITH ASTRO</span>
+      <span class="index-footer__status"><span class="pulse"></span>ALL SYSTEMS OPERATIONAL</span>
+    </footer>
+  </section>
+
+  <Dock links={links} target="#index" />
+
+  <script>
+    const typeTarget = document.getElementById("hero-type");
+    if (typeTarget && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      const phrases = JSON.parse(typeTarget.dataset.phrases || "[]") as string[];
+      let phraseIndex = 0;
+      let current = phrases[0] || typeTarget.textContent || "";
+      const holdMs = 5000;
+      const deleteMs = 34;
+      const typeMs = 46;
+      const pauseBetweenMs = 240;
+
+      function setText(value: string) {
+        current = value;
+        typeTarget.textContent = current;
+      }
+
+      function erase(next: string) {
+        if (current.length > 0) {
+          setText(current.slice(0, -1));
+          window.setTimeout(() => erase(next), deleteMs);
+          return;
+        }
+        window.setTimeout(() => type(next, 0), pauseBetweenMs);
+      }
+
+      function type(next: string, i: number) {
+        if (i <= next.length) {
+          setText(next.slice(0, i));
+          window.setTimeout(() => type(next, i + 1), typeMs);
+          return;
+        }
+        window.setTimeout(cycle, holdMs);
+      }
+
+      function cycle() {
+        phraseIndex = (phraseIndex + 1) % phrases.length;
+        erase(phrases[phraseIndex]);
+      }
+
+      if (phrases.length > 1) window.setTimeout(cycle, holdMs);
+    }
+
+    const returnBio = document.querySelector("[data-return-bio]") as HTMLAnchorElement | null;
+    returnBio?.addEventListener("click", (event) => {
+      event.preventDefault();
+      document.getElementById("hero")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+
+    const portraitFrame = document.querySelector(".figure__frame") as HTMLElement | null;
+    const portraitImage = portraitFrame?.querySelector("img") as HTMLImageElement | null;
+    const rootEl = document.documentElement;
+    let photoReadyTimer = 0;
+
+    function markPhotoToggleReady() {
+      if (!portraitFrame) return;
+      portraitFrame.classList.add("photo-toggle-ready");
+    }
+
+    function schedulePhotoToggleReady() {
+      window.clearTimeout(photoReadyTimer);
+      photoReadyTimer = window.setTimeout(markPhotoToggleReady, 1780);
+    }
+
+    portraitImage?.addEventListener("animationend", (event) => {
+      if (event.animationName === "hero-photo-in") markPhotoToggleReady();
+    });
+
+    if (rootEl.classList.contains("intro-complete")) {
+      schedulePhotoToggleReady();
+    } else if (!rootEl.classList.contains("intro-pending")) {
+      markPhotoToggleReady();
+    }
+
+    new MutationObserver(() => {
+      if (rootEl.classList.contains("intro-complete")) schedulePhotoToggleReady();
+    }).observe(rootEl, { attributes: true, attributeFilter: ["class"] });
+
+    portraitFrame?.addEventListener("pointerenter", () => {
+      portraitFrame.classList.toggle("is-color");
+    });
+  </script>
+</Base>

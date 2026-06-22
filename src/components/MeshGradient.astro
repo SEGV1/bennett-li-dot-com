@@ -1,0 +1,401 @@
+---
+// Background: blueprint grid, subtle drifting white blobs, and an organic cursor
+// haze/lens. The cursor highlight is intentionally soft: no stroked ring, no
+// hard clipped border, smaller radius, idle fade, and a continuous liquid-ribbon
+// comet trail. The grid itself bends around the pointer; there is no second overlay grid.
+---
+
+<canvas id="bg-canvas" aria-hidden="true"></canvas>
+
+<script>
+  const canvas = document.getElementById("bg-canvas") as HTMLCanvasElement | null;
+  if (canvas) {
+    const ctx = canvas.getContext("2d")!;
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const CELL = 42; // must match --grid-cell in global.css
+
+    let vw = 0, vh = 0, dpr = 1;
+    let raf = 0, running = false;
+
+    let cBg = "#0a0a0a";
+    let cLine = "rgba(255,255,255,0.08)";
+    let cLineHot = "rgba(245,245,245,0.22)";
+    let cGlow = "rgba(255,255,255,0.45)";
+    let lightTheme = false;
+    function readTheme() {
+      const cs = getComputedStyle(document.documentElement);
+      cBg = (cs.getPropertyValue("--bg").trim()) || cBg;
+      lightTheme = document.documentElement.dataset.theme === "light";
+      // Canvas grid only: 25% brighter than the previous dark-theme grid opacity.
+      cLine = lightTheme ? "rgba(255,255,255,1)" : "rgba(255,255,255,0.125)";
+      cLineHot = lightTheme ? "rgba(255,255,255,0.78)" : "rgba(245,245,245,0.18)";
+      cGlow = lightTheme ? "rgba(255,255,255,0.50)" : "rgba(255,255,255,0.40)";
+    }
+
+    const P = {
+      mx: 0, my: 0, cx: 0, cy: 0, vx: 0, vy: 0, px: 0, py: 0,
+      active: 0, motion: 0, has: false, lastMove: 0,
+    };
+    let trail: { x: number; y: number; t: number }[] = [];
+
+    const blobs = [
+      { x: 0.08, y: 0.08, r: 190, ax: 18, ay: 10, sx: 0.15, sy: 0.11, p: 0.4, a: 0.11 },
+      { x: 0.27, y: 0.55, r: 150, ax: 12, ay: 20, sx: 0.10, sy: 0.14, p: 2.1, a: 0.07 },
+      { x: 0.65, y: 0.18, r: 215, ax: 20, ay: 14, sx: 0.12, sy: 0.09, p: 3.7, a: 0.08 },
+      { x: 0.88, y: 0.66, r: 180, ax: 16, ay: 22, sx: 0.09, sy: 0.13, p: 5.2, a: 0.065 },
+      { x: 0.47, y: 0.92, r: 240, ax: 24, ay: 12, sx: 0.08, sy: 0.10, p: 1.6, a: 0.055 },
+    ];
+
+    function size() {
+      const nw = window.innerWidth;
+      const nh = window.innerHeight;
+      const nd = Math.min(window.devicePixelRatio || 1, 2);
+      if (nw === vw && nh === vh && nd === dpr) return;
+      vw = nw; vh = nh; dpr = nd;
+      canvas!.width = Math.round(vw * dpr);
+      canvas!.height = Math.round(vh * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+
+    const canFilter = (() => {
+      try { ctx.filter = "blur(1px)"; const ok = ctx.filter === "blur(1px)"; ctx.filter = "none"; return ok; }
+      catch (e) { return false; }
+    })();
+
+    // 50% smaller than the previous cursor highlight radius.
+    const baseR = CELL * 0.75;
+    const Rmax = baseR * 1.62;
+    const lineR = Rmax * 2; // grid-line detection radius: 2x cursor highlight reach
+    const TRAIL_LIFE_MS = 680; // restored previous comet trail fade speed
+    const G = { x: 0, y: 0, active: 0, motion: 0 };
+
+    function organicPath(cx: number, cy: number, r: number, t: number, wobble = 0.055) {
+      ctx.beginPath();
+      const N = 56;
+      for (let i = 0; i <= N; i++) {
+        const a = (i / N) * Math.PI * 2;
+        const rr = r * (1
+          + wobble * Math.sin(a * 2.0 + t * 0.55)
+          + wobble * 0.56 * Math.sin(a * 3.0 - t * 0.37)
+          + wobble * 0.32 * Math.sin(a * 5.0 + t * 0.29));
+        const x = cx + rr * Math.cos(a);
+        const y = cy + rr * Math.sin(a);
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.closePath();
+    }
+
+    function drawBlobs(t: number) {
+      ctx.save();
+      ctx.globalCompositeOperation = lightTheme ? "screen" : "lighter";
+      for (const b of blobs) {
+        const tt = reduce ? 0 : t;
+        const cx = vw * b.x + Math.sin(tt * b.sx + b.p) * b.ax + Math.sin(tt * b.sx * 0.43 + b.p * 1.7) * b.ax * 0.35;
+        const cy = vh * b.y + Math.cos(tt * b.sy + b.p) * b.ay + Math.sin(tt * b.sy * 0.37 + b.p * 0.8) * b.ay * 0.42;
+        organicPath(cx, cy, b.r, tt + b.p, reduce ? 0.025 : 0.035);
+        ctx.save();
+        ctx.clip();
+        const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, b.r);
+        const alpha = lightTheme ? b.a * 0.42 : b.a;
+        g.addColorStop(0, `rgba(255,255,255,${alpha})`);
+        g.addColorStop(0.48, `rgba(255,255,255,${alpha * 0.42})`);
+        g.addColorStop(1, "rgba(255,255,255,0)");
+        ctx.fillStyle = g;
+        ctx.fillRect(cx - b.r, cy - b.r, b.r * 2, b.r * 2);
+        ctx.restore();
+      }
+      ctx.restore();
+    }
+
+    function wobbleR(angle: number, t: number, motion: number) {
+      if (reduce) return baseR;
+      const a = 0.010 + motion * 0.025;
+      return baseR * (1
+        + a * Math.sin(angle * 3 + t * 1.1)
+        + a * 0.62 * Math.sin(angle * 5 - t * 0.9)
+        + a * 0.42 * Math.sin(angle * 2 + t * 1.35));
+    }
+
+    function bubblePath(cx: number, cy: number, t: number, motion: number) {
+      ctx.beginPath();
+      const N = 72;
+      for (let i = 0; i <= N; i++) {
+        const a = (i / N) * Math.PI * 2;
+        const r = wobbleR(a, t, motion);
+        const x = cx + r * Math.cos(a);
+        const y = cy + r * Math.sin(a);
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.closePath();
+    }
+
+    function gridLens(px: number, py: number, t: number): [number, number] {
+      if (G.active <= 0.003 || reduce) return [px, py];
+      const dx = px - G.x, dy = py - G.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist >= lineR) return [px, py];
+      const n = dist / lineR;
+      const fall = Math.max(0, 1 - n * n);
+      const softFall = fall * fall;
+      let ox = 0, oy = 0;
+      if (dist > 0.001) {
+        const drift = reduce ? 1 : (1 + 0.045 * Math.sin(n * Math.PI * 2.6 - t * 1.05));
+        const mag = softFall * CELL * 0.36 * G.active * drift;
+        ox = (dx / dist) * mag;
+        oy = (dy / dist) * mag;
+      }
+      ox += P.vx * 0.33 * softFall * G.motion * G.active;
+      oy += P.vy * 0.33 * softFall * G.motion * G.active;
+      return [px + ox, py + oy];
+    }
+
+    function strokePolyline(pts: number[]) {
+      ctx.beginPath();
+      for (let i = 0; i < pts.length; i += 2) {
+        if (i === 0) ctx.moveTo(pts[i], pts[i + 1]); else ctx.lineTo(pts[i], pts[i + 1]);
+      }
+      ctx.stroke();
+    }
+
+    function drawStaticGrid() {
+      ctx.beginPath();
+      for (let x = 0; x <= vw; x += CELL) { ctx.moveTo(x + 0.5, 0); ctx.lineTo(x + 0.5, vh); }
+      for (let y = 0; y <= vh; y += CELL) { ctx.moveTo(0, y + 0.5); ctx.lineTo(vw, y + 0.5); }
+      ctx.stroke();
+    }
+
+    function drawGrid(t: number) {
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = cLine;
+      ctx.globalAlpha = 1;
+
+      if (G.active <= 0.004 || reduce) {
+        drawStaticGrid();
+        return;
+      }
+
+      const step = 8;
+      for (let x = 0; x <= vw; x += CELL) {
+        const pts: number[] = [];
+        for (let y = 0; y <= vh; y += step) {
+          const w = gridLens(x + 0.5, y, t);
+          pts.push(w[0], w[1]);
+        }
+        const last = gridLens(x + 0.5, vh, t);
+        pts.push(last[0], last[1]);
+        strokePolyline(pts);
+      }
+      for (let y = 0; y <= vh; y += CELL) {
+        const pts: number[] = [];
+        for (let x = 0; x <= vw; x += step) {
+          const w = gridLens(x, y + 0.5, t);
+          pts.push(w[0], w[1]);
+        }
+        const last = gridLens(vw, y + 0.5, t);
+        pts.push(last[0], last[1]);
+        strokePolyline(pts);
+      }
+    }
+
+    function ribbonPath(points: { x: number; y: number; t: number }[], now: number, scale = 1) {
+      const left: number[][] = [];
+      const right: number[][] = [];
+      const lifeMs = TRAIL_LIFE_MS;
+      for (let i = 0; i < points.length; i++) {
+        const p = points[i];
+        const prev = points[Math.max(0, i - 1)];
+        const next = points[Math.min(points.length - 1, i + 1)];
+        const tx = next.x - prev.x;
+        const ty = next.y - prev.y;
+        const len = Math.hypot(tx, ty) || 1;
+        const nx = -ty / len;
+        const ny = tx / len;
+        const life = Math.max(0, Math.min(1, 1 - (now - p.t) / lifeMs));
+        const headBoost = i === points.length - 1 ? 1.05 : 1;
+        const w = baseR * 0.62 * Math.pow(life, 1.15) * P.motion * P.active * scale * headBoost;
+        left.push([p.x + nx * w, p.y + ny * w]);
+        right.push([p.x - nx * w, p.y - ny * w]);
+      }
+
+      ctx.beginPath();
+      const drawSmooth = (arr: number[][], moveFirst: boolean) => {
+        for (let i = 0; i < arr.length; i++) {
+          const p = arr[i];
+          if (i === 0) {
+            if (moveFirst) ctx.moveTo(p[0], p[1]);
+            else ctx.lineTo(p[0], p[1]);
+          } else {
+            const prev = arr[i - 1];
+            const cx = (prev[0] + p[0]) / 2;
+            const cy = (prev[1] + p[1]) / 2;
+            ctx.quadraticCurveTo(prev[0], prev[1], cx, cy);
+          }
+        }
+      };
+      drawSmooth(left, true);
+      drawSmooth(right.reverse(), false);
+      ctx.closePath();
+    }
+
+    function drawTrail(now: number) {
+      if (trail.length < 2 || P.motion < 0.02 || P.active < 0.02) return;
+      const lifeMs = TRAIL_LIFE_MS;
+      const fresh = trail.filter((point) => now - point.t < lifeMs);
+      fresh.push({ x: P.cx, y: P.cy, t: now });
+      if (fresh.length < 3) return;
+
+      const tail = fresh[0];
+      const head = fresh[fresh.length - 1];
+      const gradient = ctx.createLinearGradient(tail.x, tail.y, head.x, head.y);
+      const a = (lightTheme ? 0.050 : 0.092) * P.motion * P.active;
+      gradient.addColorStop(0, "rgba(255,255,255,0)");
+      gradient.addColorStop(0.22, `rgba(255,255,255,${a * 0.30})`);
+      gradient.addColorStop(0.64, `rgba(255,255,255,${a * 0.72})`);
+      gradient.addColorStop(1, `rgba(255,255,255,${a})`);
+
+      ctx.save();
+      ctx.globalCompositeOperation = lightTheme ? "screen" : "lighter";
+      if (canFilter) ctx.filter = "blur(13px)";
+      ribbonPath(fresh, now, 1.35);
+      ctx.fillStyle = gradient;
+      ctx.fill();
+      if (canFilter) ctx.filter = "blur(5px)";
+      ribbonPath(fresh, now, 0.72);
+      ctx.fillStyle = gradient;
+      ctx.fill();
+      ctx.filter = "none";
+      ctx.restore();
+    }
+
+    function drawLens(cx: number, cy: number, t: number) {
+      const motion = P.motion;
+
+      // A single fluid hazy white gradient that fades smoothly to the background.
+      ctx.save();
+      const hazeR = baseR * (1.40 + 0.10 * motion);
+      const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, hazeR);
+      const hazeA = (lightTheme ? 0.13 : 0.19) * P.active * (0.68 + 0.32 * motion);
+      g.addColorStop(0, `rgba(255,255,255,${hazeA})`);
+      g.addColorStop(0.38, `rgba(255,255,255,${hazeA * 0.58})`);
+      g.addColorStop(0.72, `rgba(255,255,255,${hazeA * 0.22})`);
+      g.addColorStop(1, "rgba(255,255,255,0)");
+      ctx.globalCompositeOperation = lightTheme ? "screen" : "lighter";
+      ctx.fillStyle = g;
+      ctx.fillRect(cx - hazeR, cy - hazeR, hazeR * 2, hazeR * 2);
+
+      // Soft edge oscillation with a blurred organic fill, never a border.
+      if (!reduce && canFilter && P.active > 0.03) {
+        ctx.filter = "blur(8px)";
+        organicPath(cx, cy, hazeR * 0.60, t, 0.030 + motion * 0.022);
+        const edgeA = hazeA * 0.18;
+        ctx.fillStyle = `rgba(255,255,255,${edgeA})`;
+        ctx.fill();
+        ctx.filter = "none";
+      }
+      ctx.restore();
+    }
+
+    function drawReducedGlow(cx: number, cy: number) {
+      const r = baseR * 1.45;
+      const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
+      g.addColorStop(0, cGlow);
+      g.addColorStop(1, "rgba(255,255,255,0)");
+      ctx.globalCompositeOperation = lightTheme ? "screen" : "lighter";
+      ctx.globalAlpha = 0.16 * P.active;
+      ctx.fillStyle = g;
+      ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
+      ctx.globalAlpha = 1;
+      ctx.globalCompositeOperation = "source-over";
+    }
+
+    function frame(now: number) {
+      size();
+      const t = now / 1000;
+      ctx.clearRect(0, 0, vw, vh);
+
+      drawBlobs(t);
+
+      if (P.has) {
+        P.cx = P.mx;
+        P.cy = P.my;
+        G.x = P.mx;
+        G.y = P.my;
+        const ivx = P.cx - P.px, ivy = P.cy - P.py;
+        P.vx += (ivx - P.vx) * 0.34;
+        P.vy += (ivy - P.vy) * 0.34;
+        const vmag = Math.hypot(P.vx, P.vy), cap = 18;
+        if (vmag > cap) { P.vx = (P.vx / vmag) * cap; P.vy = (P.vy / vmag) * cap; }
+        P.px = P.cx; P.py = P.cy;
+      } else {
+        P.vx *= 0.78; P.vy *= 0.78;
+      }
+
+      const moving = P.has && now - P.lastMove < 110;
+      const activeTarget = P.has ? (now - P.lastMove < 680 ? 1 : 0.10) : 0;
+      P.active += (activeTarget - P.active) * 0.09;
+      P.motion += ((moving ? 1 : 0) - P.motion) * 0.12;
+      const lineTarget = moving ? 1 : 0;
+      G.active += (lineTarget - G.active) * (lineTarget > G.active ? 0.18 : 0.045);
+      G.motion += ((moving ? 1 : 0) - G.motion) * (moving ? 0.16 : 0.06);
+      if (!moving) { P.vx *= 0.88; P.vy *= 0.88; }
+      trail = trail.filter((point) => now - point.t < TRAIL_LIFE_MS);
+
+      drawGrid(t);
+
+      if (P.active > 0.01) {
+        drawTrail(now);
+        if (reduce) drawReducedGlow(P.cx, P.cy);
+        else drawLens(P.cx, P.cy, t);
+      }
+      raf = requestAnimationFrame(frame);
+    }
+
+    function pushTrailPoint(x: number, y: number, t: number) {
+      const last = trail[trail.length - 1];
+      if (!last) {
+        trail.push({ x, y, t });
+        return;
+      }
+      const dx = x - last.x;
+      const dy = y - last.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist < 2.4) return;
+      const steps = Math.min(10, Math.max(1, Math.floor(dist / 9)));
+      for (let i = 1; i <= steps; i++) {
+        const k = i / steps;
+        trail.push({ x: last.x + dx * k, y: last.y + dy * k, t: last.t + (t - last.t) * k });
+      }
+      if (trail.length > 48) trail.splice(0, trail.length - 48);
+    }
+
+    function handlePointer(e: PointerEvent) {
+      const events = typeof e.getCoalescedEvents === "function" ? e.getCoalescedEvents() : [e];
+      for (const ev of events) {
+        const now = performance.now();
+        if (!P.has) { P.px = ev.clientX; P.py = ev.clientY; }
+        P.mx = ev.clientX; P.my = ev.clientY; P.cx = ev.clientX; P.cy = ev.clientY; P.has = true; P.lastMove = now;
+        pushTrailPoint(ev.clientX, ev.clientY, now);
+      }
+    }
+
+    window.addEventListener("pointermove", handlePointer, { passive: true });
+    window.addEventListener("pointerrawupdate", handlePointer, { passive: true });
+    window.addEventListener("pointerleave", () => { P.has = false; });
+    window.addEventListener("mouseout", (e) => { if (!e.relatedTarget) P.has = false; });
+    window.addEventListener("blur", () => { P.has = false; });
+
+    new MutationObserver(readTheme).observe(document.documentElement, {
+      attributes: true, attributeFilter: ["data-theme"],
+    });
+
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) { running = false; cancelAnimationFrame(raf); }
+      else if (!running) { running = true; raf = requestAnimationFrame(frame); }
+    });
+
+    readTheme();
+    size();
+    running = true;
+    raf = requestAnimationFrame(frame);
+  }
+</script>
